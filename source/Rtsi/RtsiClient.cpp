@@ -5,6 +5,7 @@
 #include "RtsiRecipeInternal.hpp"
 #include "Log.hpp"
 
+#include <algorithm>
 #include <array>
 #include <iostream>
 
@@ -153,7 +154,11 @@ bool RtsiClient::isStarted() {
 }
 
 bool RtsiClient::isReadAvailable() {
-    return socket_ptr_ ? socket_ptr_->available() : false;
+    // A read that starts on a partial package blocks until the rest arrives.
+    if (!socket_ptr_) {
+        return false;
+    }
+    return socket_ptr_->available() >= std::max<std::size_t>(last_data_package_length_, RTSI_HEADR_SIZE);
 }
 
 void RtsiClient::send(RtsiRecipeSharedPtr& recipe) {
@@ -279,15 +284,18 @@ void RtsiClient::receive(const PackageType& target_type,
             }
         
         if (target_type == pkg_type) {
+            if (pkg_type == PackageType::DATA_PACKAGE) {
+                last_data_package_length_ = pkg_len;
+            }
             parser_func(pkg_len, buff);
                 if (!read_newest) {
                     return;
             } else {
-                if (socket_ptr_->available() >= RTSI_HEADR_SIZE) {
-                        continue;
-                    } else {
+                if (isReadAvailable()) {
+                    continue;
+                } else {
                     break;
-                    }
+                }
                 }
             }
     }

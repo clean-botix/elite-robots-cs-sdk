@@ -155,6 +155,9 @@ private:
     };
     ConnectionState connection_state;
 
+    // Length of the last data package. The output recipe fixes it.
+    std::size_t last_data_package_length_{0};
+
     /**
      * @brief Rtsi package type
      * 
