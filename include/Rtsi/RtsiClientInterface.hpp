@@ -141,10 +141,13 @@ public:
     ELITE_EXPORT bool isStarted();
 
     /**
-     * @brief This function is used to determine have bytes that may be read without blocking.
-     * 
-     * @return true has bytes
-     * @return false don't has
+     * @brief Whether a whole data package is buffered, so that receiving data won't block.
+     *
+     * Peeks at the buffered bytes without consuming them. Other package types, such as text
+     * messages, and a partial data package don't count.
+     *
+     * @return true a whole data package is buffered (or a malformed header, which the next read reports)
+     * @return false no whole data package is buffered yet
      */
     ELITE_EXPORT bool isReadAvailable();
 

@@ -30,3 +30,6 @@ foreach(SOURCE ${SOURCES})
         PRIVATE ${CMAKE_BINARY_DIR}
     )
 endforeach()
+
+# Tests that need no robot run under ctest. The others take the robot's IP as an argument.
+add_test(NAME RtsiClientReadAvailableTest COMMAND RtsiClientReadAvailableTest)

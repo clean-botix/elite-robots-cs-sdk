@@ -5,6 +5,7 @@
 #include "RtsiRecipeInternal.hpp"
 #include "Log.hpp"
 
+#include <algorithm>
 #include <array>
 #include <iostream>
 
@@ -153,7 +154,44 @@ bool RtsiClient::isStarted() {
 }
 
 bool RtsiClient::isReadAvailable() {
-    return socket_ptr_ ? socket_ptr_->available() : false;
+    // True only when a whole data package is buffered, so receiveData() returns without blocking. A read
+    // that starts on a partial package, or finds only other package types such as text messages, waits for
+    // the next data package. Each package's length is in its header, so peek at the buffered bytes without
+    // consuming them and walk the headers. peek_buffer_ is a member: no allocation on the caller's realtime
+    // thread. A malformed header reports true, so the read that follows throws and the caller reconnects.
+    if (!socket_ptr_) {
+        return false;
+    }
+    boost::system::error_code ec;
+    const std::size_t buffered = socket_ptr_->available(ec);
+    if (ec) {
+        throw EliteException(EliteException::Code::SOCKET_FAIL, ec.message());
+    }
+    if (buffered < RTSI_HEADR_SIZE) {
+        return false;
+    }
+    const std::size_t peeked =
+        socket_ptr_->receive(boost::asio::buffer(peek_buffer_.data(), std::min(buffered, peek_buffer_.size())),
+                             boost::asio::socket_base::message_peek, ec);
+    if (ec) {
+        throw EliteException(EliteException::Code::SOCKET_FAIL, ec.message());
+    }
+    std::size_t offset = 0;
+    while (offset + RTSI_HEADR_SIZE <= peeked) {
+        // Big-endian 2-byte length, header included, then the 1-byte package type.
+        const std::size_t pkg_len = (static_cast<std::size_t>(peek_buffer_[offset]) << 8) | peek_buffer_[offset + 1];
+        if (pkg_len < RTSI_HEADR_SIZE) {
+            return true;
+        }
+        if (offset + pkg_len > buffered) {
+            return false;
+        }
+        if (static_cast<PackageType>(peek_buffer_[offset + 2]) == PackageType::DATA_PACKAGE) {
+            return true;
+        }
+        offset += pkg_len;
+    }
+    return false;
 }
 
 void RtsiClient::send(RtsiRecipeSharedPtr& recipe) {
@@ -265,30 +303,36 @@ int RtsiClient::receiveSocket(std::vector<uint8_t>& buff, int size, int offset, 
 void RtsiClient::receive(const PackageType& target_type, 
                          std::function<void(int, const std::vector<uint8_t>&)> parser_func, 
                          bool read_newest) {
-    std::vector<uint8_t> buff(4069);
+    std::vector<uint8_t> buff(4096);
+    bool got_target = false;
     // Receive RTSI package head
     while (receiveSocket(buff, RTSI_HEADR_SIZE, 0) > 0) {
         // Parser package head
         uint16_t pkg_len;
         EndianUtils::unpack(buff.begin(), pkg_len);
         PackageType pkg_type = static_cast<PackageType>(buff[2]);
-        
+        // A length shorter than the header means the stream is out of step with the packages.
+        if (pkg_len < RTSI_HEADR_SIZE) {
+            throw EliteException(EliteException::Code::SOCKET_FAIL, "RTSI package length shorter than its header");
+        }
+
         // Receive RTSI package body
-        if(receiveSocket(buff, (pkg_len - RTSI_HEADR_SIZE), RTSI_HEADR_SIZE) <= 0) {
-                break;
-            }
-        
+        if (pkg_len > RTSI_HEADR_SIZE && receiveSocket(buff, (pkg_len - RTSI_HEADR_SIZE), RTSI_HEADR_SIZE) <= 0) {
+            break;
+        }
+
         if (target_type == pkg_type) {
             parser_func(pkg_len, buff);
-                if (!read_newest) {
-                    return;
-            } else {
-                if (socket_ptr_->available() >= RTSI_HEADR_SIZE) {
-                        continue;
-                    } else {
-                    break;
-                    }
-                }
+            got_target = true;
+            if (!read_newest) {
+                return;
             }
+        }
+        // With read_newest, keep reading only while a whole package is buffered. Without a target
+        // package yet, keep waiting for one. Other package types, such as text messages, are
+        // skipped either way.
+        if (got_target && !isReadAvailable()) {
+            break;
+        }
     }
 }

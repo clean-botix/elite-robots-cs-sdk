@@ -133,10 +133,13 @@ public:
     bool isStarted();
 
     /**
-     * @brief This function is used to determine have bytes that may be read without blocking.
-     * 
-     * @return true has bytes
-     * @return false don't has
+     * @brief Whether a whole data package is buffered, so that receiving data won't block.
+     *
+     * Peeks at the buffered bytes without consuming them. Other package types, such as text
+     * messages, and a partial data package don't count.
+     *
+     * @return true a whole data package is buffered (or a malformed header, which the next read reports)
+     * @return false no whole data package is buffered yet
      */
     bool isReadAvailable();
    
@@ -145,6 +148,8 @@ private:
 
     boost::asio::io_context io_context_;
     std::unique_ptr<boost::asio::ip::tcp::socket> socket_ptr_;
+    // isReadAvailable() peeks the buffered package headers into this, without allocating.
+    std::array<uint8_t, 4096> peek_buffer_{};
     std::unique_ptr<boost::asio::ip::tcp::resolver> resolver_ptr_;
     
     enum ConnectionState {
