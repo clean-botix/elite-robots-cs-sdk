@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **This fork is no longer in use.** Clean-Botix now maintains this code in the `clean-botix/moveit` repository, under `src/external_dependencies/Elite_Robots_CS_SDK`. The last commit copied from here is `0d96981bd09b8c15af29c66703d0a7783140ca89`.
+>
+> For the stock version, see Elite's official repository: [Elite-Robots/Elite_Robots_CS_SDK](https://github.com/Elite-Robots/Elite_Robots_CS_SDK).
+
 [中文](./README.cn.md)
 # Elite Robots CS SDK
 
